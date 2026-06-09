@@ -33,6 +33,7 @@ set(SOURCES
     src/connection.cpp
     src/http_handler.cpp
     src/stats_collector.cpp
+    src/history_recorder.cpp
     src/logger.cpp
 )
 
@@ -40,10 +41,24 @@ set(SOURCES
 add_executable(server ${SOURCES})
 
 # 链接库
-target_link_libraries(server 
-    PRIVATE 
+target_link_libraries(server
+    PRIVATE
     Threads::Threads
 )
+
+# 可选 SQLite3 支持（用于历史数据持久化）
+option(HCS_ENABLE_SQLITE "Enable SQLite3 backend for HistoryRecorder" ON)
+if(HCS_ENABLE_SQLITE)
+    find_package(SQLite3 QUIET)
+    if(SQLite3_FOUND)
+        message(STATUS "SQLite3 found: ${SQLite3_VERSION} - enabling SQLite backend")
+        target_compile_definitions(server PRIVATE HCS_HAVE_SQLITE3=1)
+        target_include_directories(server PRIVATE ${SQLite3_INCLUDE_DIRS})
+        target_link_libraries(server PRIVATE ${SQLite3_LIBRARIES})
+    else()
+        message(STATUS "SQLite3 not found - HistoryRecorder will only support CSV/InfluxDB")
+    endif()
+endif()
 
 # 安装
 install(TARGETS server DESTINATION bin)

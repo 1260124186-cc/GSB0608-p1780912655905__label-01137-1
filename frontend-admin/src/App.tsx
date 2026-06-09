@@ -6,12 +6,44 @@ import QPSChart from './components/QPSChart'
 import ThreadPoolStatus from './components/ThreadPoolStatus'
 import MemoryPoolStatus from './components/MemoryPoolStatus'
 import TestPanel from './components/TestPanel'
+import TimeRangeSelector, { TimeRange } from './components/TimeRangeSelector'
+import MultiMetricChart from './components/MultiMetricChart'
 import { useServerStats } from './hooks/useServerStats'
+import { useHistoryStats } from './hooks/useHistoryStats'
 
 function App() {
   const [refreshInterval, setRefreshInterval] = useState(2)
   const { stats, loading, error, refresh } = useServerStats(refreshInterval * 1000)
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
+
+  // 时间范围（默认最近 1h）
+  const [timeRange, setTimeRange] = useState<TimeRange>(() => {
+    const now = Math.floor(Date.now() / 1000)
+    return { preset: '1h', from: now - 3600, to: now }
+  })
+
+  // 自动滚动预设的时间窗口（仅当非自定义时）
+  useEffect(() => {
+    if (timeRange.preset === 'custom') return
+    const presetSec =
+      timeRange.preset === '1h' ? 3600 : timeRange.preset === '6h' ? 6 * 3600 : 24 * 3600
+    const id = setInterval(() => {
+      const now = Math.floor(Date.now() / 1000)
+      setTimeRange({ preset: timeRange.preset, from: now - presetSec, to: now })
+    }, 60_000)
+    return () => clearInterval(id)
+  }, [timeRange.preset])
+
+  const {
+    data: historyData,
+    loading: historyLoading,
+    refresh: refreshHistory,
+  } = useHistoryStats({
+    from: timeRange.from,
+    to: timeRange.to,
+    refreshInterval: timeRange.preset === 'custom' ? 0 : 60_000,
+    maxPoints: 500,
+  })
 
   useEffect(() => {
     if (stats) {
@@ -24,7 +56,7 @@ function App() {
     const hours = Math.floor((seconds % 86400) / 3600)
     const mins = Math.floor((seconds % 3600) / 60)
     const secs = seconds % 60
-    
+
     if (days > 0) return `${days}d ${hours}h ${mins}m`
     if (hours > 0) return `${hours}h ${mins}m ${secs}s`
     if (mins > 0) return `${mins}m ${secs}s`
@@ -63,7 +95,7 @@ function App() {
               <p className="text-slate-400 text-sm">High Concurrency Server Monitor</p>
             </div>
           </div>
-          
+
           <div className="flex items-center gap-4">
             {/* 状态指示 */}
             <div className="flex items-center gap-2 px-4 py-2 bg-[#1e293b] rounded-lg border border-[#334155]">
@@ -72,9 +104,9 @@ function App() {
                 {isOnline ? 'Online' : 'Offline'}
               </span>
             </div>
-            
+
             {/* 刷新间隔选择 */}
-            <select 
+            <select
               value={refreshInterval}
               onChange={(e) => setRefreshInterval(Number(e.target.value))}
               className="px-3 py-2 bg-[#1e293b] border border-[#334155] rounded-lg text-white text-sm focus:outline-none focus:border-primary-500"
@@ -84,9 +116,9 @@ function App() {
               <option value={5}>5秒</option>
               <option value={10}>10秒</option>
             </select>
-            
+
             {/* 手动刷新 */}
-            <button 
+            <button
               onClick={refresh}
               disabled={loading}
               className="p-2 bg-[#1e293b] border border-[#334155] rounded-lg hover:border-primary-500 transition-colors disabled:opacity-50"
@@ -95,7 +127,7 @@ function App() {
             </button>
           </div>
         </div>
-        
+
         {/* 最后更新时间 */}
         {lastUpdate && (
           <p className="text-xs text-slate-500 mt-2">
@@ -183,6 +215,19 @@ function App() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
         <ConnectionChart data={stats?.connection_history || []} />
         <QPSChart data={stats?.qps_history || []} />
+      </div>
+
+      {/* Historical Trend Analysis */}
+      <div className="mb-6 space-y-4">
+        <TimeRangeSelector value={timeRange} onChange={setTimeRange} />
+        <MultiMetricChart
+          points={historyData?.points || []}
+          loading={historyLoading}
+          onRefresh={refreshHistory}
+          backend={historyData?.backend}
+          retentionDays={historyData?.retention_days}
+          intervalSeconds={historyData?.interval_seconds}
+        />
       </div>
 
       {/* Pool Status */}
