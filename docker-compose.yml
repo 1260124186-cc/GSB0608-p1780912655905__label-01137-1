@@ -8,11 +8,22 @@ services:
     ports:
       - "8080:8080"
     restart: unless-stopped
+    environment:
+      - HCS_HOST=0.0.0.0
+      - HCS_PORT=8080
+      - HCS_ENABLE_PERSISTENCE=true
+      - HCS_STORAGE_BACKEND=sqlite
+      - HCS_RETENTION_DAYS=7
+      - HCS_SNAPSHOT_INTERVAL=60
+      - HCS_DATA_PATH=/app/data/stats
+    volumes:
+      - stats-data:/app/data
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/api/status"]
       interval: 30s
       timeout: 10s
       retries: 3
+      start_period: 10s
     networks:
       - app-network
 
@@ -33,3 +44,6 @@ services:
 networks:
   app-network:
     driver: bridge
+
+volumes:
+  stats-data:

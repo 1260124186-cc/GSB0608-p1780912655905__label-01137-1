@@ -6,12 +6,27 @@ import QPSChart from './components/QPSChart'
 import ThreadPoolStatus from './components/ThreadPoolStatus'
 import MemoryPoolStatus from './components/MemoryPoolStatus'
 import TestPanel from './components/TestPanel'
+import TimeRangeSelector, { TimeRange } from './components/TimeRangeSelector'
+import MultiMetricChart from './components/MultiMetricChart'
 import { useServerStats } from './hooks/useServerStats'
+import { useHistoryStats, formatHistoryToChartData } from './hooks/useHistoryStats'
 
 function App() {
   const [refreshInterval, setRefreshInterval] = useState(2)
   const { stats, loading, error, refresh } = useServerStats(refreshInterval * 1000)
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
+  const [timeRange, setTimeRange] = useState<TimeRange>('1h')
+  const [customStartTime, setCustomStartTime] = useState<number | undefined>()
+  const [customEndTime, setCustomEndTime] = useState<number | undefined>()
+
+  const {
+    data: historyData,
+    loading: historyLoading,
+    error: historyError,
+    refresh: refreshHistory
+  } = useHistoryStats(timeRange, customStartTime, customEndTime, 200)
+
+  const chartData = formatHistoryToChartData(historyData)
 
   useEffect(() => {
     if (stats) {
@@ -24,7 +39,7 @@ function App() {
     const hours = Math.floor((seconds % 86400) / 3600)
     const mins = Math.floor((seconds % 3600) / 60)
     const secs = seconds % 60
-    
+
     if (days > 0) return `${days}d ${hours}h ${mins}m`
     if (hours > 0) return `${hours}h ${mins}m ${secs}s`
     if (mins > 0) return `${mins}m ${secs}s`
@@ -49,6 +64,22 @@ function App() {
     return ((hits / total) * 100).toFixed(1) + '%'
   }, [stats])
 
+  const handleTimeRangeChange = useCallback((range: TimeRange, startTime?: number, endTime?: number) => {
+    setTimeRange(range)
+    if (range === 'custom' && startTime && endTime) {
+      setCustomStartTime(startTime)
+      setCustomEndTime(endTime)
+    } else {
+      setCustomStartTime(undefined)
+      setCustomEndTime(undefined)
+    }
+  }, [])
+
+  const handleRefreshAll = useCallback(() => {
+    refresh()
+    refreshHistory()
+  }, [refresh, refreshHistory])
+
   return (
     <div className="min-h-screen bg-[#0f172a] p-6">
       {/* Header */}
@@ -63,7 +94,7 @@ function App() {
               <p className="text-slate-400 text-sm">High Concurrency Server Monitor</p>
             </div>
           </div>
-          
+
           <div className="flex items-center gap-4">
             {/* 状态指示 */}
             <div className="flex items-center gap-2 px-4 py-2 bg-[#1e293b] rounded-lg border border-[#334155]">
@@ -72,9 +103,9 @@ function App() {
                 {isOnline ? 'Online' : 'Offline'}
               </span>
             </div>
-            
+
             {/* 刷新间隔选择 */}
-            <select 
+            <select
               value={refreshInterval}
               onChange={(e) => setRefreshInterval(Number(e.target.value))}
               className="px-3 py-2 bg-[#1e293b] border border-[#334155] rounded-lg text-white text-sm focus:outline-none focus:border-primary-500"
@@ -84,18 +115,18 @@ function App() {
               <option value={5}>5秒</option>
               <option value={10}>10秒</option>
             </select>
-            
+
             {/* 手动刷新 */}
-            <button 
-              onClick={refresh}
-              disabled={loading}
+            <button
+              onClick={handleRefreshAll}
+              disabled={loading || historyLoading}
               className="p-2 bg-[#1e293b] border border-[#334155] rounded-lg hover:border-primary-500 transition-colors disabled:opacity-50"
             >
-              <RefreshCw className={`w-5 h-5 text-slate-400 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-5 h-5 text-slate-400 ${(loading || historyLoading) ? 'animate-spin' : ''}`} />
             </button>
           </div>
         </div>
-        
+
         {/* 最后更新时间 */}
         {lastUpdate && (
           <p className="text-xs text-slate-500 mt-2">
@@ -177,6 +208,27 @@ function App() {
           subtitle={`总计: ${stats?.memory_pool?.total_blocks || 0} 块`}
           trend={`${stats?.memory_pool?.free || 0} 空闲`}
         />
+      </div>
+
+      {/* History Error Banner */}
+      {historyError && (
+        <div className="mb-6 p-4 bg-yellow-500/10 border border-yellow-500/30 rounded-lg flex items-center gap-3">
+          <XCircle className="w-5 h-5 text-yellow-400" />
+          <span className="text-yellow-400">历史数据加载失败: {historyError}</span>
+        </div>
+      )}
+
+      {/* Time Range & Multi-Metric Chart */}
+      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 mb-6">
+        <div className="lg:col-span-1">
+          <TimeRangeSelector
+            value={timeRange}
+            onChange={handleTimeRangeChange}
+          />
+        </div>
+        <div className="lg:col-span-3">
+          <MultiMetricChart data={chartData} loading={historyLoading} />
+        </div>
       </div>
 
       {/* Charts */}
