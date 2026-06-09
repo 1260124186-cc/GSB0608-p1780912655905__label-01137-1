@@ -1,4 +1,5 @@
 #include "stats_collector.h"
+#include "stats_persistence.h"
 #include <sstream>
 #include <iomanip>
 #include <ctime>
@@ -22,25 +23,25 @@ void StatsCollector::init() {
     activeRequests_.store(0);
     totalResponseTime_.store(0);
     responseCount_.store(0);
-    
+
     LOG_INFO("StatsCollector initialized");
 }
 
 void StatsCollector::recordRequestStart() {
     activeRequests_.fetch_add(1, std::memory_order_relaxed);
     totalRequests_.fetch_add(1, std::memory_order_relaxed);
-    
+
     // 记录请求时间点用于 QPS 计算
     {
         std::lock_guard<std::mutex> lock(historyMutex_);
         auto now = std::chrono::steady_clock::now();
         requestHistory_.emplace_back(now, totalRequests_.load());
-        
+
         // 清理旧数据
         while (requestHistory_.size() > MAX_HISTORY_SIZE) {
             requestHistory_.pop_front();
         }
-        
+
         // 记录当前连接数
         auto connStats = ConnectionManager::getInstance().getStats();
         connectionHistory_.push_back(connStats.currentConnections);
@@ -52,13 +53,13 @@ void StatsCollector::recordRequestStart() {
 
 void StatsCollector::recordRequestEnd(bool success, double responseTimeMs) {
     activeRequests_.fetch_sub(1, std::memory_order_relaxed);
-    
+
     if (success) {
         successRequests_.fetch_add(1, std::memory_order_relaxed);
     } else {
         failedRequests_.fetch_add(1, std::memory_order_relaxed);
     }
-    
+
     // 累加响应时间
     double current = totalResponseTime_.load(std::memory_order_relaxed);
     while (!totalResponseTime_.compare_exchange_weak(current, current + responseTimeMs)) {}
@@ -67,38 +68,38 @@ void StatsCollector::recordRequestEnd(bool success, double responseTimeMs) {
 
 ServerStats StatsCollector::getStats() {
     ServerStats stats;
-    
+
     // 基本信息
     stats.status = "running";
     auto now = std::chrono::steady_clock::now();
     stats.uptime = std::chrono::duration_cast<std::chrono::seconds>(now - startTime_).count();
-    
+
     // 启动时间
-    auto startTimeT = std::chrono::system_clock::now() - 
+    auto startTimeT = std::chrono::system_clock::now() -
                       std::chrono::duration_cast<std::chrono::system_clock::duration>(now - startTime_);
     auto time = std::chrono::system_clock::to_time_t(startTimeT);
     std::ostringstream ss;
     ss << std::put_time(std::localtime(&time), "%Y-%m-%d %H:%M:%S");
     stats.startTime = ss.str();
-    
+
     // 连接统计
     stats.connections = ConnectionManager::getInstance().getStats();
-    
+
     // 线程池统计
     if (threadPool_) {
         stats.threadPool = threadPool_->getStats();
     }
-    
+
     // 内存池统计
     if (bufferPool_) {
         stats.memoryPools = bufferPool_->getStats();
     }
-    
+
     // 请求统计
     stats.totalRequests = totalRequests_.load(std::memory_order_relaxed);
     stats.successRequests = successRequests_.load(std::memory_order_relaxed);
     stats.failedRequests = failedRequests_.load(std::memory_order_relaxed);
-    
+
     // 计算 QPS
     {
         std::lock_guard<std::mutex> lock(historyMutex_);
@@ -111,33 +112,33 @@ ServerStats StatsCollector::getStats() {
             }
         }
     }
-    
+
     // 平均响应时间
     int64_t count = responseCount_.load(std::memory_order_relaxed);
     if (count > 0) {
         stats.avgResponseMs = totalResponseTime_.load(std::memory_order_relaxed) / count;
     }
-    
+
     // 成功率
     if (stats.totalRequests > 0) {
         stats.successRate = (stats.successRequests * 100.0) / stats.totalRequests;
     } else {
         stats.successRate = 100.0;
     }
-    
+
     return stats;
 }
 
 std::vector<double> StatsCollector::getQpsHistory(size_t points) {
     std::vector<double> result;
     std::lock_guard<std::mutex> lock(historyMutex_);
-    
+
     if (requestHistory_.size() < 2) {
         return result;
     }
-    
+
     size_t step = std::max(size_t(1), requestHistory_.size() / points);
-    
+
     for (size_t i = step; i < requestHistory_.size(); i += step) {
         auto& prev = requestHistory_[i - step];
         auto& curr = requestHistory_[i];
@@ -146,30 +147,30 @@ std::vector<double> StatsCollector::getQpsHistory(size_t points) {
             result.push_back((curr.second - prev.second) / seconds);
         }
     }
-    
+
     return result;
 }
 
 std::vector<int64_t> StatsCollector::getConnectionHistory(size_t points) {
     std::vector<int64_t> result;
     std::lock_guard<std::mutex> lock(historyMutex_);
-    
+
     if (connectionHistory_.empty()) {
         return result;
     }
-    
+
     size_t step = std::max(size_t(1), connectionHistory_.size() / points);
-    
+
     for (size_t i = 0; i < connectionHistory_.size(); i += step) {
         result.push_back(connectionHistory_[i]);
     }
-    
+
     return result;
 }
 
 std::string StatsCollector::toJson() {
     auto stats = getStats();
-    
+
     // 连接统计（含字节收发）
     JsonBuilder connJson;
     connJson.add("current", static_cast<int64_t>(stats.connections.currentConnections))
@@ -180,37 +181,37 @@ std::string StatsCollector::toJson() {
             .add("pooled", static_cast<int64_t>(stats.connections.pooledConnections))
             .add("pool_hits", static_cast<int64_t>(stats.connections.poolHits))
             .add("pool_misses", static_cast<int64_t>(stats.connections.poolMisses));
-    
+
     JsonBuilder poolJson;
     poolJson.add("total", static_cast<int64_t>(stats.threadPool.totalThreads))
             .add("busy", static_cast<int64_t>(stats.threadPool.busyThreads))
             .add("queue_size", static_cast<int64_t>(stats.threadPool.queueSize));
-    
+
     // 内存池统计
     std::string memoryJson = "{";
     if (!stats.memoryPools.empty()) {
         memoryJson += "\"total_blocks\":" + std::to_string(
-            stats.memoryPools[0].totalBlocks + 
+            stats.memoryPools[0].totalBlocks +
             (stats.memoryPools.size() > 1 ? stats.memoryPools[1].totalBlocks : 0) +
             (stats.memoryPools.size() > 2 ? stats.memoryPools[2].totalBlocks : 0)) + ",";
         memoryJson += "\"allocated\":" + std::to_string(
-            stats.memoryPools[0].allocatedBlocks + 
+            stats.memoryPools[0].allocatedBlocks +
             (stats.memoryPools.size() > 1 ? stats.memoryPools[1].allocatedBlocks : 0) +
             (stats.memoryPools.size() > 2 ? stats.memoryPools[2].allocatedBlocks : 0)) + ",";
         memoryJson += "\"free\":" + std::to_string(
-            stats.memoryPools[0].freeBlocks + 
+            stats.memoryPools[0].freeBlocks +
             (stats.memoryPools.size() > 1 ? stats.memoryPools[1].freeBlocks : 0) +
             (stats.memoryPools.size() > 2 ? stats.memoryPools[2].freeBlocks : 0));
     } else {
         memoryJson += "\"total_blocks\":0,\"allocated\":0,\"free\":0";
     }
     memoryJson += "}";
-    
+
     JsonBuilder perfJson;
     perfJson.add("qps", stats.qps)
             .add("avg_response_ms", stats.avgResponseMs)
             .add("success_rate", stats.successRate);
-    
+
     JsonBuilder json;
     json.add("status", stats.status)
         .add("uptime", stats.uptime)
@@ -222,7 +223,7 @@ std::string StatsCollector::toJson() {
         .add("total_requests", stats.totalRequests)
         .add("success_requests", stats.successRequests)
         .add("failed_requests", stats.failedRequests);
-    
+
     return json.build();
 }
 
@@ -230,7 +231,7 @@ std::string StatsCollector::toDetailedJson() {
     auto stats = getStats();
     auto qpsHistory = getQpsHistory(30);
     auto connHistory = getConnectionHistory(30);
-    
+
     // 构建历史数据数组
     std::ostringstream qpsArr;
     qpsArr << "[";
@@ -239,7 +240,7 @@ std::string StatsCollector::toDetailedJson() {
         qpsArr << std::fixed << std::setprecision(2) << qpsHistory[i];
     }
     qpsArr << "]";
-    
+
     std::ostringstream connArr;
     connArr << "[";
     for (size_t i = 0; i < connHistory.size(); ++i) {
@@ -247,12 +248,69 @@ std::string StatsCollector::toDetailedJson() {
         connArr << connHistory[i];
     }
     connArr << "]";
-    
+
     JsonBuilder json;
     json.addObject("current", toJson())
         .addArray("qps_history", qpsArr.str())
         .addArray("connection_history", connArr.str());
-    
+
+    return json.build();
+}
+
+std::string StatsCollector::toHistoryJson(int64_t startTime, int64_t endTime, size_t maxPoints) {
+    auto snapshots = StatsPersistence::getInstance().querySnapshots(startTime, endTime, maxPoints);
+
+    std::ostringstream timestamps;
+    std::ostringstream qps;
+    std::ostringstream connections;
+    std::ostringstream queueSize;
+    std::ostringstream avgResponse;
+    std::ostringstream successRate;
+
+    timestamps << "[";
+    qps << "[";
+    connections << "[";
+    queueSize << "[";
+    avgResponse << "[";
+    successRate << "[";
+
+    for (size_t i = 0; i < snapshots.size(); ++i) {
+        if (i > 0) {
+            timestamps << ",";
+            qps << ",";
+            connections << ",";
+            queueSize << ",";
+            avgResponse << ",";
+            successRate << ",";
+        }
+
+        const auto& snap = snapshots[i];
+        timestamps << snap.timestamp;
+        qps << std::fixed << std::setprecision(2) << snap.qps;
+        connections << snap.currentConnections;
+        queueSize << snap.queueSize;
+        avgResponse << std::fixed << std::setprecision(2) << snap.avgResponseMs;
+        successRate << std::fixed << std::setprecision(2) << snap.successRate;
+    }
+
+    timestamps << "]";
+    qps << "]";
+    connections << "]";
+    queueSize << "]";
+    avgResponse << "]";
+    successRate << "]";
+
+    JsonBuilder json;
+    json.add("start_time", startTime)
+        .add("end_time", endTime)
+        .add("count", static_cast<int64_t>(snapshots.size()))
+        .addArray("timestamps", timestamps.str())
+        .addArray("qps", qps.str())
+        .addArray("connections", connections.str())
+        .addArray("queue_size", queueSize.str())
+        .addArray("avg_response_ms", avgResponse.str())
+        .addArray("success_rate", successRate.str());
+
     return json.build();
 }
 
@@ -263,32 +321,57 @@ void registerStatsRoutes(HttpHandler& handler) {
     handler.get("/api/status", [](const HttpRequest&, HttpResponse& res) {
         res.setJson(StatsCollector::getInstance().toJson());
     });
-    
+
     // GET /api/stats - 详细统计
     handler.get("/api/stats", [](const HttpRequest&, HttpResponse& res) {
         res.setJson(StatsCollector::getInstance().toDetailedJson());
     });
-    
+
+    // GET /api/history - 历史数据查询
+    handler.get("/api/history", [](const HttpRequest& req, HttpResponse& res) {
+        std::string startStr = req.getParam("start");
+        std::string endStr = req.getParam("end");
+        std::string pointsStr = req.getParam("max_points");
+
+        int64_t endTime = std::time(nullptr);
+        int64_t startTime = endTime - 3600;
+        size_t maxPoints = 0;
+
+        if (!startStr.empty()) {
+            startTime = std::stoll(startStr);
+        }
+
+        if (!endStr.empty()) {
+            endTime = std::stoll(endStr);
+        }
+
+        if (!pointsStr.empty()) {
+            maxPoints = static_cast<size_t>(std::stoul(pointsStr));
+        }
+
+        res.setJson(StatsCollector::getInstance().toHistoryJson(startTime, endTime, maxPoints));
+    });
+
     // GET /api/pool/thread - 线程池状态
     handler.get("/api/pool/thread", [](const HttpRequest&, HttpResponse& res) {
         auto& stats = StatsCollector::getInstance();
         auto serverStats = stats.getStats();
-        
+
         JsonBuilder json;
         json.add("total", static_cast<int64_t>(serverStats.threadPool.totalThreads))
             .add("busy", static_cast<int64_t>(serverStats.threadPool.busyThreads))
             .add("idle", static_cast<int64_t>(serverStats.threadPool.idleThreads))
             .add("queue_size", static_cast<int64_t>(serverStats.threadPool.queueSize))
             .add("completed_tasks", static_cast<int64_t>(serverStats.threadPool.completedTasks));
-        
+
         res.setJson(json.build());
     });
-    
+
     // GET /api/pool/memory - 内存池状态
     handler.get("/api/pool/memory", [](const HttpRequest&, HttpResponse& res) {
         auto& stats = StatsCollector::getInstance();
         auto serverStats = stats.getStats();
-        
+
         std::ostringstream pools;
         pools << "[";
         const char* names[] = {"small", "medium", "large"};
@@ -304,45 +387,45 @@ void registerStatsRoutes(HttpHandler& handler) {
                   << "\"used_memory\":" << pool.usedMemory << "}";
         }
         pools << "]";
-        
+
         res.setJson("{\"pools\":" + pools.str() + "}");
     });
-    
+
     // GET /api/connections - 连接信息
     handler.get("/api/connections", [](const HttpRequest&, HttpResponse& res) {
         auto connStats = ConnectionManager::getInstance().getStats();
-        
+
         JsonBuilder json;
         json.add("current", static_cast<int64_t>(connStats.currentConnections))
             .add("total", static_cast<int64_t>(connStats.totalConnections))
             .add("active", static_cast<int64_t>(connStats.activeConnections))
             .add("bytes_received", static_cast<int64_t>(connStats.bytesReceived))
             .add("bytes_sent", static_cast<int64_t>(connStats.bytesSent));
-        
+
         res.setJson(json.build());
     });
-    
+
     // POST /api/test - 测试请求
     handler.post("/api/test", [](const HttpRequest& req, HttpResponse& res) {
         auto start = std::chrono::high_resolution_clock::now();
-        
+
         // 模拟一些处理
         std::string message = "Test successful";
         if (!req.body.empty()) {
             message = "Received: " + req.body;
         }
-        
+
         auto end = std::chrono::high_resolution_clock::now();
         double duration = std::chrono::duration<double, std::milli>(end - start).count();
-        
+
         JsonBuilder json;
         json.add("success", true)
             .add("message", message)
             .add("processing_time_ms", duration);
-        
+
         res.setJson(json.build());
     });
-    
+
     // GET / - 欢迎页面
     handler.get("/", [](const HttpRequest&, HttpResponse& res) {
         std::string html = R"(
@@ -376,7 +459,7 @@ void registerStatsRoutes(HttpHandler& handler) {
 )";
         res.setHtml(html);
     });
-    
+
     LOG_INFO("Stats API routes registered");
 }
 
