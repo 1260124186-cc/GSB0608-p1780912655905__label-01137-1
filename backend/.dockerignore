@@ -1,0 +1,26 @@
+# 构建产物
+build/
+out/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# 持久化数据
+data/
+logs/
+
+# 文档/容器
+Dockerfile
+.dockerignore
+*.md
+
+# 版本控制
+.git/
+.gitignore

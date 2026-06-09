@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y \
     build-essential \
     cmake \
     g++ \
+    libsqlite3-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # 设置工作目录
@@ -32,6 +33,7 @@ FROM ubuntu:22.04 AS runtime
 # 安装运行时依赖
 RUN apt-get update && apt-get install -y \
     curl \
+    libsqlite3-0 \
     && rm -rf /var/lib/apt/lists/*
 
 # 创建非 root 用户
@@ -42,6 +44,9 @@ WORKDIR /app
 
 # 从构建阶段复制可执行文件
 COPY --from=builder /app/build/server /app/server
+
+# 创建可写数据目录（用于 CSV / SQLite 历史持久化）
+RUN mkdir -p /app/data
 
 # 更改所有权
 RUN chown -R appuser:appuser /app
