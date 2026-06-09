@@ -6,11 +6,13 @@ FROM ubuntu:22.04 AS builder
 # 避免交互式提示
 ENV DEBIAN_FRONTEND=noninteractive
 
-# 安装构建工具
+# 安装构建工具和依赖库
 RUN apt-get update && apt-get install -y \
     build-essential \
     cmake \
     g++ \
+    libsqlite3-dev \
+    libcurl4-openssl-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # 设置工作目录
@@ -32,6 +34,8 @@ FROM ubuntu:22.04 AS runtime
 # 安装运行时依赖
 RUN apt-get update && apt-get install -y \
     curl \
+    libsqlite3-0 \
+    libcurl4 \
     && rm -rf /var/lib/apt/lists/*
 
 # 创建非 root 用户
@@ -43,8 +47,8 @@ WORKDIR /app
 # 从构建阶段复制可执行文件
 COPY --from=builder /app/build/server /app/server
 
-# 更改所有权
-RUN chown -R appuser:appuser /app
+# 创建数据目录
+RUN mkdir -p /app/data && chown -R appuser:appuser /app
 
 # 切换用户
 USER appuser
