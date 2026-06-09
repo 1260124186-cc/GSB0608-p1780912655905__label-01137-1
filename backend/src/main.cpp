@@ -53,12 +53,60 @@ int main(int argc, char* argv[]) {
             if (i + 1 < argc) {
                 config.threadPoolSize = std::atoi(argv[++i]);
             }
+        } else if (arg == "--persistence-backend") {
+            if (i + 1 < argc) {
+                config.persistence.backend = argv[++i];
+            }
+        } else if (arg == "--persistence-retention") {
+            if (i + 1 < argc) {
+                config.persistence.retentionDays = std::atoi(argv[++i]);
+            }
+        } else if (arg == "--persistence-interval") {
+            if (i + 1 < argc) {
+                config.persistence.snapshotIntervalSeconds = std::atoi(argv[++i]);
+            }
+        } else if (arg == "--persistence-sqlite-path") {
+            if (i + 1 < argc) {
+                config.persistence.sqlitePath = argv[++i];
+            }
+        } else if (arg == "--persistence-csv-path") {
+            if (i + 1 < argc) {
+                config.persistence.csvPath = argv[++i];
+            }
+        } else if (arg == "--persistence-influxdb-url") {
+            if (i + 1 < argc) {
+                config.persistence.influxdbUrl = argv[++i];
+            }
+        } else if (arg == "--persistence-influxdb-token") {
+            if (i + 1 < argc) {
+                config.persistence.influxdbToken = argv[++i];
+            }
+        } else if (arg == "--persistence-influxdb-org") {
+            if (i + 1 < argc) {
+                config.persistence.influxdbOrg = argv[++i];
+            }
+        } else if (arg == "--persistence-influxdb-bucket") {
+            if (i + 1 < argc) {
+                config.persistence.influxdbBucket = argv[++i];
+            }
+        } else if (arg == "--no-persistence") {
+            config.enablePersistence = false;
         } else if (arg == "--help") {
             std::cout << "Usage: " << argv[0] << " [options]\n"
                       << "Options:\n"
                       << "  -p, --port <port>      Server port (default: 8080)\n"
                       << "  -h, --host <host>      Server host (default: 0.0.0.0)\n"
                       << "  -t, --threads <num>    Thread pool size (default: auto)\n"
+                      << "  --persistence-backend <type>  csv|sqlite|influxdb (default: csv)\n"
+                      << "  --persistence-retention <days>  Data retention days (default: 7)\n"
+                      << "  --persistence-interval <sec>    Snapshot interval (default: 60)\n"
+                      << "  --persistence-sqlite-path <path>  SQLite DB path\n"
+                      << "  --persistence-csv-path <path>     CSV file path\n"
+                      << "  --persistence-influxdb-url <url>  InfluxDB URL\n"
+                      << "  --persistence-influxdb-token <token>  InfluxDB token\n"
+                      << "  --persistence-influxdb-org <org>      InfluxDB org\n"
+                      << "  --persistence-influxdb-bucket <bucket> InfluxDB bucket\n"
+                      << "  --no-persistence       Disable persistence\n"
                       << "  --help                 Show this help message\n";
             return 0;
         }

@@ -11,6 +11,7 @@
 #include "http_handler.h"
 #include "connection.h"
 #include "stats_collector.h"
+#include "stats_persistence.h"
 #include "logger.h"
 
 namespace hcs {
@@ -24,7 +25,10 @@ struct ServerConfig {
     int backlog = 1024;
     size_t threadPoolSize = 0;       // 0 = auto (CPU cores)
     size_t maxConnections = 10000;
-    double connectionTimeout = 60.0;  // 秒
+    double connectionTimeout = 60.0;
+    
+    PersistenceConfig persistence;
+    bool enablePersistence = true;
     
     // 内存池配置
     size_t smallBufferCount = 1024;

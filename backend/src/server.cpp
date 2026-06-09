@@ -61,6 +61,15 @@ bool Server::init() {
     // 注册统计 API 路由
     registerStatsRoutes(httpHandler_);
     
+    // 注册持久化 API 路由
+    registerPersistenceRoutes(httpHandler_);
+    
+    // 初始化持久化模块
+    if (config_.enablePersistence) {
+        StatsPersistence::getInstance().init(config_.persistence);
+        StatsPersistence::getInstance().start();
+    }
+    
     LOG_INFO("Server initialized successfully");
     return true;
 }
@@ -292,6 +301,9 @@ void Server::stop() {
     
     running_.store(false, std::memory_order_release);
     epoll_->stop();
+    
+    // 停止持久化模块
+    StatsPersistence::getInstance().stop();
     
     // 等待清理线程
     if (cleanupThread_.joinable()) {
