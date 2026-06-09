@@ -11,6 +11,7 @@
 #include "http_handler.h"
 #include "connection.h"
 #include "stats_collector.h"
+#include "history_persister.h"
 #include "logger.h"
 
 namespace hcs {
@@ -25,11 +26,14 @@ struct ServerConfig {
     size_t threadPoolSize = 0;       // 0 = auto (CPU cores)
     size_t maxConnections = 10000;
     double connectionTimeout = 60.0;  // 秒
-    
+
     // 内存池配置
     size_t smallBufferCount = 1024;
     size_t mediumBufferCount = 512;
     size_t largeBufferCount = 128;
+
+    // 历史数据持久化配置
+    PersisterConfig historyConfig;
 };
 
 /**
@@ -43,39 +47,39 @@ public:
      * @param config 服务器配置
      */
     explicit Server(const ServerConfig& config = ServerConfig());
-    
+
     ~Server();
-    
+
     // 禁止拷贝
     Server(const Server&) = delete;
     Server& operator=(const Server&) = delete;
-    
+
     /**
      * 初始化服务器
      * @return 是否成功
      */
     bool init();
-    
+
     /**
      * 启动服务器
      */
     void start();
-    
+
     /**
      * 停止服务器
      */
     void stop();
-    
+
     /**
      * 是否正在运行
      */
     bool isRunning() const { return running_.load(std::memory_order_acquire); }
-    
+
     /**
      * 获取 HTTP 处理器（用于注册路由）
      */
     HttpHandler& getHttpHandler() { return httpHandler_; }
-    
+
     /**
      * 获取配置
      */
@@ -87,16 +91,16 @@ private:
     void handleConnection(int fd, uint32_t events);
     void processRequest(ConnectionPtr conn);
     void cleanupTimerThread();
-    
+
     ServerConfig config_;
     int listenFd_;
-    
+
     std::unique_ptr<EpollManager> epoll_;
     std::unique_ptr<ThreadPool> threadPool_;
     std::unique_ptr<BufferPool> bufferPool_;
-    
+
     HttpHandler httpHandler_;
-    
+
     std::atomic<bool> running_;
     std::thread cleanupThread_;
 };

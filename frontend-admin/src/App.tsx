@@ -1,17 +1,32 @@
 import { useState, useEffect, useCallback } from 'react'
-import { RefreshCw, Server, Activity, Users, Clock, CheckCircle, XCircle, ArrowDownToLine, ArrowUpFromLine, Database } from 'lucide-react'
+import { RefreshCw, Server, Activity, Users, Clock, CheckCircle, XCircle, ArrowDownToLine, ArrowUpFromLine, Database, TrendingUp } from 'lucide-react'
 import StatsCard from './components/StatsCard'
 import ConnectionChart from './components/ConnectionChart'
 import QPSChart from './components/QPSChart'
 import ThreadPoolStatus from './components/ThreadPoolStatus'
 import MemoryPoolStatus from './components/MemoryPoolStatus'
 import TestPanel from './components/TestPanel'
+import TimeRangeSelector from './components/TimeRangeSelector'
+import TrendChart from './components/TrendChart'
+import HistorySummary from './components/HistorySummary'
 import { useServerStats } from './hooks/useServerStats'
+import { useHistoryData, CustomRange } from './hooks/useHistoryData'
 
 function App() {
   const [refreshInterval, setRefreshInterval] = useState(2)
   const { stats, loading, error, refresh } = useServerStats(refreshInterval * 1000)
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
+  const [historyRange, setHistoryRange] = useState('1h')
+  const [customRange, setCustomRange] = useState<CustomRange | null>(null)
+  const { data: historyData, config: historyConfig, loading: historyLoading, refresh: refreshHistory } = useHistoryData(
+    historyRange,
+    historyRange !== 'custom',
+    customRange
+  )
+
+  const handleCustomRange = (start: number, end: number) => {
+    setCustomRange({ start, end })
+  }
 
   useEffect(() => {
     if (stats) {
@@ -24,7 +39,7 @@ function App() {
     const hours = Math.floor((seconds % 86400) / 3600)
     const mins = Math.floor((seconds % 3600) / 60)
     const secs = seconds % 60
-    
+
     if (days > 0) return `${days}d ${hours}h ${mins}m`
     if (hours > 0) return `${hours}h ${mins}m ${secs}s`
     if (mins > 0) return `${mins}m ${secs}s`
@@ -63,7 +78,7 @@ function App() {
               <p className="text-slate-400 text-sm">High Concurrency Server Monitor</p>
             </div>
           </div>
-          
+
           <div className="flex items-center gap-4">
             {/* 状态指示 */}
             <div className="flex items-center gap-2 px-4 py-2 bg-[#1e293b] rounded-lg border border-[#334155]">
@@ -72,9 +87,9 @@ function App() {
                 {isOnline ? 'Online' : 'Offline'}
               </span>
             </div>
-            
+
             {/* 刷新间隔选择 */}
-            <select 
+            <select
               value={refreshInterval}
               onChange={(e) => setRefreshInterval(Number(e.target.value))}
               className="px-3 py-2 bg-[#1e293b] border border-[#334155] rounded-lg text-white text-sm focus:outline-none focus:border-primary-500"
@@ -84,9 +99,9 @@ function App() {
               <option value={5}>5秒</option>
               <option value={10}>10秒</option>
             </select>
-            
+
             {/* 手动刷新 */}
-            <button 
+            <button
               onClick={refresh}
               disabled={loading}
               className="p-2 bg-[#1e293b] border border-[#334155] rounded-lg hover:border-primary-500 transition-colors disabled:opacity-50"
@@ -95,7 +110,7 @@ function App() {
             </button>
           </div>
         </div>
-        
+
         {/* 最后更新时间 */}
         {lastUpdate && (
           <p className="text-xs text-slate-500 mt-2">
@@ -189,6 +204,41 @@ function App() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
         <ThreadPoolStatus stats={stats?.thread_pool} />
         <MemoryPoolStatus stats={stats?.memory_pool} />
+      </div>
+
+      {/* History Trend Section */}
+      <div className="mb-6">
+        <div className="flex items-center justify-between mb-4 flex-wrap gap-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-purple-500/20 rounded-xl">
+              <TrendingUp className="w-6 h-6 text-purple-400" />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-white">历史趋势分析</h2>
+              <p className="text-sm text-slate-400">每分钟采样 · 多指标叠加展示</p>
+            </div>
+          </div>
+
+          <TimeRangeSelector
+            selectedRange={historyRange}
+            onRangeChange={(range) => {
+              setHistoryRange(range)
+              if (range !== 'custom') setCustomRange(null)
+            }}
+            onCustomRange={handleCustomRange}
+            onRefresh={refreshHistory}
+            loading={historyLoading}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2">
+            <TrendChart data={historyData} />
+          </div>
+          <div>
+            <HistorySummary data={historyData} config={historyConfig} />
+          </div>
+        </div>
       </div>
 
       {/* Test Panel */}
