@@ -1,17 +1,23 @@
 import { useState, useEffect, useCallback } from 'react'
-import { RefreshCw, Server, Activity, Users, Clock, CheckCircle, XCircle, ArrowDownToLine, ArrowUpFromLine, Database } from 'lucide-react'
+import { RefreshCw, Server, Activity, Users, Clock, CheckCircle, XCircle, ArrowDownToLine, ArrowUpFromLine, Database, TrendingUp } from 'lucide-react'
 import StatsCard from './components/StatsCard'
 import ConnectionChart from './components/ConnectionChart'
 import QPSChart from './components/QPSChart'
 import ThreadPoolStatus from './components/ThreadPoolStatus'
 import MemoryPoolStatus from './components/MemoryPoolStatus'
 import TestPanel from './components/TestPanel'
+import TimeRangeSelector from './components/TimeRangeSelector'
+import MultiMetricChart from './components/MultiMetricChart'
 import { useServerStats } from './hooks/useServerStats'
+import { useHistoricalStats, getPresetRange, type TimeRange } from './hooks/useHistoricalStats'
 
 function App() {
   const [refreshInterval, setRefreshInterval] = useState(2)
   const { stats, loading, error, refresh } = useServerStats(refreshInterval * 1000)
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
+
+  const [timeRange, setTimeRange] = useState<TimeRange>(() => getPresetRange('1h'))
+  const { data: historicalData, loading: historicalLoading, error: historicalError, refetch: refetchHistory } = useHistoricalStats(timeRange)
 
   useEffect(() => {
     if (stats) {
@@ -65,7 +71,6 @@ function App() {
           </div>
           
           <div className="flex items-center gap-4">
-            {/* 状态指示 */}
             <div className="flex items-center gap-2 px-4 py-2 bg-[#1e293b] rounded-lg border border-[#334155]">
               <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-green-500 animate-pulse-slow' : 'bg-red-500'}`}></span>
               <span className={`text-sm font-medium ${isOnline ? 'text-green-400' : 'text-red-400'}`}>
@@ -73,7 +78,6 @@ function App() {
               </span>
             </div>
             
-            {/* 刷新间隔选择 */}
             <select 
               value={refreshInterval}
               onChange={(e) => setRefreshInterval(Number(e.target.value))}
@@ -85,7 +89,6 @@ function App() {
               <option value={10}>10秒</option>
             </select>
             
-            {/* 手动刷新 */}
             <button 
               onClick={refresh}
               disabled={loading}
@@ -96,7 +99,6 @@ function App() {
           </div>
         </div>
         
-        {/* 最后更新时间 */}
         {lastUpdate && (
           <p className="text-xs text-slate-500 mt-2">
             最后更新: {lastUpdate.toLocaleTimeString()}
@@ -104,7 +106,6 @@ function App() {
         )}
       </header>
 
-      {/* Error Banner */}
       {error && (
         <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30 rounded-lg flex items-center gap-3">
           <XCircle className="w-5 h-5 text-red-400" />
@@ -145,7 +146,7 @@ function App() {
         />
       </div>
 
-      {/* Stats Cards - Row 2: I/O & Pool Stats */}
+      {/* Stats Cards - Row 2 */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <StatsCard
           title="接收数据"
@@ -179,7 +180,49 @@ function App() {
         />
       </div>
 
-      {/* Charts */}
+      {/* Historical Trend Analysis Section */}
+      <div className="mb-6">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="p-2 bg-violet-500/10 rounded-lg">
+            <TrendingUp className="w-5 h-5 text-violet-400" />
+          </div>
+          <div>
+            <h2 className="text-lg font-bold text-white">历史趋势分析</h2>
+            <p className="text-xs text-slate-500">Historical Trend Analysis</p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+          <div className="lg:col-span-1">
+            <TimeRangeSelector
+              value={timeRange}
+              onChange={setTimeRange}
+              onRefresh={refetchHistory}
+              loading={historicalLoading}
+            />
+            {historicalError && (
+              <div className="mt-2 p-2 bg-red-500/10 border border-red-500/30 rounded text-xs text-red-400">
+                {historicalError}
+              </div>
+            )}
+            {historicalData && historicalData.count > 0 && (
+              <div className="mt-2 p-2 bg-[#1e293b] border border-[#334155] rounded text-xs text-slate-400">
+                <div>查询范围: {historicalData.start.substring(11, 19)} ~ {historicalData.end.substring(11, 19)}</div>
+                <div>数据点数: {historicalData.count}</div>
+              </div>
+            )}
+          </div>
+          <div className="lg:col-span-3">
+            <MultiMetricChart
+              data={historicalData?.snapshots || []}
+              loading={historicalLoading}
+              error={historicalError}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Real-time Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
         <ConnectionChart data={stats?.connection_history || []} />
         <QPSChart data={stats?.qps_history || []} />
